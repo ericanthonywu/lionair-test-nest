@@ -25,7 +25,6 @@ export class AirAsiaProvider implements Provider {
       return await this.tryFetch();
     } catch (e) {
       if (retries <= 0) throw e;
-      // Exponential backoff
       await sleep(150);
       return this.fetchWithRetry(retries - 1);
     }

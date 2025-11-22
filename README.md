@@ -1,9 +1,10 @@
-Flight Search & Aggregation System (NestJS)
+# Flight Search & Aggregation System (NestJS)
 
-Overview
+## Overview
+
 This service aggregates flight data from multiple mocked airline providers, normalizes different response formats, applies filters and sorting, compares prices, and returns unified, optimized results.
 
-Key features
+## Key features
 - Providers simulated with real-world nuances: varied formats, different speeds, and occasional failures
 - Parallel aggregation with per-provider timeouts
 - Normalization into a unified schema (see Example response)
@@ -13,15 +14,15 @@ Key features
 - Basic validation (arrival after departure)
 - Redis-backed caching with TTL
 
-Tech stack
+## Tech stack
 - Node.js, TypeScript, NestJS
 
-Project setup
+## Project setup
 ```bash
 npm install
 ```
 
-Run the app
+## Run the app
 ```bash
 # development
 npm run start
@@ -33,7 +34,7 @@ npm run start:dev
 npm run build && npm run start:prod
 ```
 
-API
+## API
 - POST /search
 
 Request body
@@ -59,12 +60,12 @@ Request body
 }
 ```
 
-Notes
+## Notes
 - `departureDate` is required (YYYY-MM-DD).
 - Time windows (`departureTimeRange`/`arrivalTimeRange`) are local to origin/destination respectively. Providers include timezone hints that are normalized to ISO offsets.
 - Supported `sortBy`: `price`, `duration`, `departure`, `arrival`, `best_value`.
 
-Example success response (truncated)
+## Example success response (truncated)
 ```json
 {
   "search_criteria": {
@@ -113,7 +114,7 @@ Example success response (truncated)
 }
 ```
 
-Design choices
+## Design choices
 - Separation of concerns
   - Providers: `src/search/providers/*` simulate 4 airlines, load JSON mocks, and normalize each provider’s unique format into the unified schema.
   - Aggregation: `SearchService` runs providers in parallel with per-provider timeouts, merges, deduplicates (same flight key keeps lowest price), filters, sorts, and ranks.
@@ -131,13 +132,10 @@ Design choices
 - Best value scoring
   - Weighted score: price (0.6), duration (0.3), stops (0.1). Lower is better. Used when sorting by `best_value`.
 
-Mock data
+## Mock data
 - Stored in `src/mock/*.json` and copied into the build output (see `nest-cli.json` assets). No external HTTP.
 
-Rate limiting & other bonuses
-- Not implemented to keep the solution concise, but structure allows easy addition (e.g., token bucket per provider).
-
-Development tips
+## Development tips
 - Start the server: `npm run start:dev`
 - Test quickly with curl:
 ```bash
@@ -154,13 +152,30 @@ curl -s localhost:3000/search \
   }' | jq .metadata
 ```
 
-Assumptions & limitations
+## Assumptions & limitations
 - Only one-way searches demonstrated; `returnDate` is accepted and echoed but not used to build round-trips.
 - If Redis is not reachable at startup/runtime, the app gracefully disables caching (search still works without cache).
 - No persistent store or external HTTP calls, as per requirements.
 
-Configuration
+## Configuration (or see env.example files)
+### Setup manually
+- Install Redis (e.g., `brew install redis`)
+- Start Redis: `redis-server`
+
+### Setup using docker compose
+- `docker-compose up -d` to start Redis on docker (make sure port 6379 is available and docker is running)
+- `docker-compose logs -f` to see logs
+### Environment variables
 - Redis connection can be set via environment variables:
   - `REDIS_URL` (e.g., `redis://:password@localhost:6379/0`)
   - or `REDIS_HOST` (default `127.0.0.1`), `REDIS_PORT` (default `6379`), `REDIS_PASSWORD` (optional)
   - `PORT` for the HTTP server (default `3000`)
+  - `REDIS_CONNECT_TIMEOUT_MS` (default `300`) caps initial connect time
+  - `REDIS_GET_TIMEOUT_MS` (default `75`) per-command timeout for cache reads
+  - `REDIS_SET_TIMEOUT_MS` (default `100`) per-command timeout for cache writes
+  - `CACHE_TTL_MS` (default `60000`) cache duration
+  - `PROVIDER_TIMEOUT_MS` (default `800`) per-provider query timeout
+
+## Performance notes
+- Cache is strictly non-blocking: if Redis is unavailable, cache calls fail fast and the search proceeds without delay.
+- Provider calls run in parallel and are bounded by `PROVIDER_TIMEOUT_MS` to avoid tail latency.

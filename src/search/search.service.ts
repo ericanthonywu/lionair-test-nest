@@ -27,8 +27,11 @@ export class SearchService {
     new BatikProvider(),
     new AirAsiaProvider(),
   ];
-  private readonly ttlMs = 60_000; // 1 minute cache TTL
-  private readonly providerTimeoutMs = 1_500; // per-provider timeout
+  private readonly ttlMs = parseInt(process.env.CACHE_TTL_MS || '60000', 10); // cache TTL
+  private readonly providerTimeoutMs = parseInt(
+    process.env.PROVIDER_TIMEOUT_MS || '800',
+    10,
+  ); // per-provider timeout
 
   async search(req: SearchRequestDto): Promise<SearchResponseDto> {
     const started = Date.now();
@@ -39,14 +42,12 @@ export class SearchService {
 
     const searchKey = this.buildCacheKey({ ...req, passengers, cabinClass });
     const cached = await this.getCache(searchKey);
-    let cache_hit = false;
     let aggregated: UnifiedFlight[];
     let providers_queried = 0;
     let providers_succeeded = 0;
     let providers_failed = 0;
 
     if (cached) {
-      cache_hit = true;
       aggregated = cached.flights.map((f) => ({ ...f }));
       ({
         queried: providers_queried,
@@ -59,16 +60,16 @@ export class SearchService {
       providers_queried = meta.queried;
       providers_succeeded = meta.succeeded;
       providers_failed = meta.failed;
-      await this.setCache(searchKey, aggregated, meta);
+
+      void this.setCache(searchKey, aggregated, meta);
     }
 
     // Deduplicate and choose best price for same flight key
     const deduped = this.deduplicate(aggregated);
 
-    // Apply filters
     const filtered = this.applyFilters(deduped, req);
 
-    // Compute best value scores if needed
+    // Compute best value scores
     if (sortBy === 'best_value') {
       computeBestValueScore(filtered);
     }
@@ -92,14 +93,12 @@ export class SearchService {
         providers_succeeded,
         providers_failed,
         search_time_ms,
-        cache_hit,
       },
       flights: sorted,
     };
   }
 
   private buildCacheKey(req: Partial<SearchRequestDto>): string {
-    // Cache only by the core search criteria (exclude filters and sorting)
     const key = {
       origin: req.origin,
       destination: req.destination,
@@ -138,7 +137,7 @@ export class SearchService {
       const ttlSeconds = Math.max(1, Math.ceil(this.ttlMs / 1000));
       await redisSetEx(key, ttlSeconds, JSON.stringify(payload));
     } catch {
-      // ignore cache set errors
+      this.logger.warn(`Failed to set cache for key ${key}`);
     }
   }
 
